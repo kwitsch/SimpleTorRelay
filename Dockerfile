@@ -1,34 +1,29 @@
-FROM ghcr.io/kwitsch/alpinetor:latest AS compose
+# syntax=docker/dockerfile:1
 
-WORKDIR /app
+# The newest Tor at the time of the release, on purpose.
+# hadolint ignore=DL3007
+FROM ghcr.io/kwitsch/alpinetor:latest AS tor
 
-COPY src/entrypoint.sh entrypoint.sh
-COPY src/torrc torrc
+FROM alpine:3.25
 
-RUN chmod +x entrypoint.sh
-RUN chmod +w torrc
-RUN mkdir data
-RUN cp /usr/local/bin/tor tor
-RUN cp /geoip geoip
-
-FROM alpine
-
-COPY --from=compose /app /app
-
-WORKDIR /app
-
-RUN apk update && \
-    apk add --no-cache \
+# User and group ids own the mounted data of existing relays, so they must not change.
+RUN apk add --no-cache \
     ca-certificates \
     tzdata && \
-    adduser -S -D -H -s /sbin/nologin tor && \
-    chown -R tor /app
+    adduser -S -D -H -u 100 -G nogroup -s /sbin/nologin tor && \
+    install -d -o tor /app /app/data
+
+WORKDIR /app
+
+COPY --from=tor --chown=100:0 /usr/local/bin/tor /geoip ./
+COPY --chown=100:0 src/torrc ./
+COPY --chown=100:0 --chmod=755 src/entrypoint.sh ./
 
 VOLUME ["/app/data"]
 
 EXPOSE 9001 9030
 
-USER tor
+USER 100:65533
 
-ENTRYPOINT [ "/bin/sh" ]
-CMD [ "/app/entrypoint.sh" ]
+ENTRYPOINT ["/bin/sh"]
+CMD ["/app/entrypoint.sh"]
